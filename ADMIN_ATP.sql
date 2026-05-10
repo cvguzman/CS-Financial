@@ -1,0 +1,235 @@
+/* PARTE I */
+
+-- CASO 1 ESTRATEGIA DE SEGURIDAD
+
+-- CREACIÓN DE USUARIO DUEÑO CON ADMIN, QUE ADEMÁS DEBERÁ USARSE EN CASO 3
+CREATE USER PRY2205_EFT
+IDENTIFIED BY "PASS.evfitr_S9"
+DEFAULT TABLESPACE DATA
+TEMPORARY TABLESPACE TEMP
+QUOTA 10M ON DATA;
+
+-- CREACIÓN DEL USUARIO GENÉRICO PRY2205_EFT_DES, QUE ADEMÁS DEBERÁ USARSE EN CASO 2
+CREATE USER PRY2205_EFT_DES
+IDENTIFIED BY "PASS.edfets_S9"
+DEFAULT TABLESPACE DATA
+TEMPORARY TABLESPACE TEMP
+QUOTA 10M ON DATA;
+
+-- CREACIÓN DEL USUARIO GENÉRICO PRY2205_EFT_CON, QUE ADEMÁS DEBERÁ USARSE EN CASO 2 Y 3
+CREATE USER PRY2205_EFT_CON
+IDENTIFIED BY "PASS.ecfotn_S9"
+DEFAULT TABLESPACE DATA
+TEMPORARY TABLESPACE TEMP
+QUOTA 10M ON DATA;
+
+-- PRIVILEGIOS SISTEMA PARA USUARIO PRY2205_EFT
+GRANT CREATE SESSION TO PRY2205_EFT;
+GRANT CREATE TABLE TO PRY2205_EFT;
+GRANT CREATE ANY INDEX TO PRY2205_EFT;
+GRANT CREATE VIEW TO PRY2205_EFT;
+GRANT CREATE SEQUENCE TO PRY2205_EFT;
+GRANT CREATE SYNONYM TO PRY2205_EFT;
+GRANT CREATE PUBLIC SYNONYM TO PRY2205_EFT;
+
+-- PRIVILEGIOS DE SISTEMA PARA PRY2205_EFT_DES
+GRANT CREATE SESSION, CREATE SEQUENCE, CREATE VIEW, CREATE PROCEDURE TO PRY2205_EFT_DES;
+
+-- ACCESO TABLAS PARA USUARIO PRY2205_EFT_DES
+GRANT SELECT ON deudor TO PRY2205_EFT_DES WITH GRANT OPTION;
+GRANT SELECT ON tarjeta_deudor TO PRY2205_EFT_DES WITH GRANT OPTION;
+GRANT SELECT ON cuota_tarjetas TO PRY2205_EFT_DES WITH GRANT OPTION;
+GRANT SELECT ON ocupacion TO PRY2205_EFT_DES WITH GRANT OPTION;
+
+-- PRIVILEGIOS DE SISTEMA PARA PRY2205_EFT_CON
+GRANT CREATE SESSION TO PRY2205_EFT_CON;
+
+-- CREACIÓN DE ROLES
+CREATE ROLE PRY2205_ROL_D; -- PARA EL USUARIO PRY2205_EFT_DES
+CREATE ROLE PRY2205_ROL_C; -- PARA EL USUARIO PRY2205_EFT_CON
+
+-- ACCESO A LAS TABLAS QUE DEBERÁ TENER ACCESO EL USUARIO/ROL PRY2205_ROL_D
+GRANT SELECT ON deudor TO PRY2205_ROL_D;
+GRANT SELECT ON t_analisis_tarjetas TO PRY2205_ROL_D;
+GRANT SELECT ON cuota_tarjetas TO PRY2205_ROL_D;
+GRANT SELECT ON ocupacion TO PRY2205_ROL_D;
+GRANT SELECT ON tarjeta_deudor TO PRY2205_ROL_D;
+
+-- ACCESO A LAS TABLAS QUE DEBERÁ TENER ACCESO EL USUARIO PRY2205_ROL_C
+GRANT SELECT ON deudor TO PRY2205_ROL_C;
+GRANT SELECT ON t_analisis_tarjetas TO PRY2205_ROL_C;
+GRANT SELECT ON cuota_tarjetas TO PRY2205_ROL_C;
+GRANT SELECT ON ocupacion TO PRY2205_ROL_C;
+GRANT SELECT ON tarjeta_deudor TO PRY2205_ROL_C;
+
+-- ASIGNACIÓN DE ROLES A USUARIOS
+GRANT PRY2205_ROL_D TO PRY2205_EFT_DES;
+GRANT PRY2205_ROL_C TO PRY2205_EFT_CON;
+
+-- CREACIÓN DE SINÓNIMOS PÚBLICOS PARA ACCESO
+CREATE OR REPLACE PUBLIC SYNONYM deudor FOR PRY2205_EFT.deudor;
+CREATE OR REPLACE PUBLIC SYNONYM t_analisis_tarjetas FOR PRY2205_EFT.t_analisis_tarjetas;
+CREATE OR REPLACE PUBLIC SYNONYM cuota_tarjetas FOR PRY2205_EFT.cuota_tarjetas;
+CREATE OR REPLACE PUBLIC SYNONYM ocupacion FOR PRY2205_EFT.ocupacion;
+CREATE OR REPLACE PUBLIC SYNONYM tarjeta_deudor FOR PRY2205_EFT.tarjeta_deudor;
+CREATE OR REPLACE PUBLIC SYNONYM sucursal FOR PRY2205_EFT.sucursal;
+
+
+/* CASO 2 CREACIÓN DE INFORME */
+
+-- CONECTARSE CON USUARIO PRY2205_EFT_DES QUIEN ESTÁ AUTORIZADO a CONSTRUIR y ALMACENAR ESTE INFORME.
+SELECT
+    TO_CHAR(d.numrun, '99G999G999') || '-' || d.dvrun AS RUT_DEUDOR, --RUT COMPLETO CON PUNTO Y GUIÓN 
+    INITCAP(d.pnombre || ' ' || d.appaterno || ' ' || d.apmaterno) AS "NOMBRE DEUDOR", --PRIMER NOMBRE Y AMBOS APELLIDOS, SOLO INICIALES CON MAYÚSCULA
+    COUNT(ct.nro_cuota) AS TOTAL_CUOTAS, -- TOTAL DE CUOTAS PACTADAS EN LA TARJETA 
+    ROUND(AVG(ct.valor_cuota)) AS PROMEDIO_VALOR_CUOTAS, -- PROMEDIO VALOR CUOTAS REDONEADAS
+    TO_CHAR(MIN(ct.fecha_venc_cuota), 'DD-MM-YYYY') AS FECHA_MAS_ANTIGUA, -- FECHA CUOTA MAS VENCIDA DEL ANIO PASADO
+    NVL(TO_CHAR(d.fono_contacto), 'Sin Información') AS "TELEFONO", -- TELÉFONO ADEMÁS DE SIN INFORMACIÓN EN CASO DE NO EXISTIR
+    UPPER(o.nombre_prof_ofic) AS OCUPACION, -- OCUPACIÓN DEUDOR EN MAYÚSCULA
+    td.cupo_disp_compra AS CUPO_DISP_COMPRA -- CUPO DISPONIBLE PARA COMPRAS
+FROM deudor d -- TABLA PRINCIPAL DEUDOR
+INNER JOIN tarjeta_deudor td -- RELACIÓN CON TARJETA DEUDOR PARA NUMRUN
+    ON d.numrun = td.numrun
+INNER JOIN cuota_tarjetas ct -- RELACIÓN CON CUOTA_TARJETAS PARA EL NÚMERO DE TARJETA
+    ON td.nro_tarjeta = ct.nro_tarjeta
+INNER JOIN ocupacion o -- RELACIÓN OCUPACIÓN PARA EL CÓDIGO DE OCUPACIÓN
+    ON d.cod_ocupacion = o.cod_ocupacion
+WHERE
+    UPPER(o.nombre_prof_ofic) NOT LIKE '%INGENIERO%' -- CON NOT LIOKE SE EXCLUYE INGENIERO
+    AND EXTRACT(YEAR FROM ct.fecha_venc_cuota) = EXTRACT(YEAR FROM SYSDATE) -1 -- FECHA DE LA CUOTAS MAS VENCIDA DEL ANIO ANTERIOR
+GROUP BY 
+    d.numrun,
+    d.dvrun,
+    d.pnombre,
+    d.appaterno,
+    d.apmaterno,
+    d.fono_contacto,
+    o.nombre_prof_ofic,
+    td.cupo_disp_compra
+HAVING -- COMPARA EL PROMEDIO VALOR DE CUOTAS
+    ROUND(AVG(ct.valor_cuota)) < (
+        SELECT MAX(promedio)
+        FROM (
+            SELECT AVG(ct2.valor_cuota) AS promedio
+            FROM cuota_tarjetas ct2
+            GROUP BY ct2.nro_tarjeta
+        )
+    )
+ORDER BY TOTAL_CUOTAS, CUPO_DISO_COMPRA ASC; 
+
+-- CREACIÓN OBJETO VISTA DE LECTURA: VW_ANALISIS_DEUDORES_PERIODO
+CREATE OR REPLACE VIEW VW_ANALISIS_DEUDORES_PERIODO AS
+SELECT 
+    TO_CHAR(d.numrun, '99G999G999') || '-' || d.dvrun AS RUT_DEUDOR,
+    INITCAP(d.pnombre || ' ' || d.appaterno || ' ' || d.apmaterno) AS "NOMBRE DEUDOR",
+    COUNT(ct.nro_cuota) AS TOTAL_CUOTAS,
+    ROUND(AVG(ct.valor_cuota)) AS PROMEDIO_VALOR_CUOTAS,
+    MIN(ct.fecha_venc_cuota) AS FECHA_MAS_ANTIGUA,
+    NVL(TO_CHAR(d.fono_contacto), 'Sin Información') AS "TELEFONO",
+    UPPER(o.nombre_prof_ofic) AS OCUPACION,
+    td.cupo_disp_compra AS CUPO_DISP_COMPRA
+FROM deudor d
+INNER JOIN tarjeta_deudor td
+    ON d.numrun = td.numrun
+INNER JOIN cuota_tarjetas ct
+    ON td.nro_tarjeta = ct.nro_tarjeta
+INNER JOIN ocupacion o
+    ON d.cod_ocupacion = o.cod_ocupacion
+WHERE 
+    UPPER(TRIM(o.nombre_prof_ofic)) NOT LIKE '%INGENIERO%'
+    AND EXTRACT(YEAR FROM ct.fecha_venc_cuota) = EXTRACT(YEAR FROM SYSDATE) -1
+GROUP BY
+    d.numrun,
+    d.dvrun,
+    d.pnombre,
+    d.appaterno,
+    d.apmaterno,
+    d.fono_contacto,
+    o.nombre_prof_ofic,
+    td.cupo_disp_compra
+HAVING 
+   ROUND(AVG(ct.valor_cuota)) < (
+        SELECT MAX(promedio)
+        FROM (
+            SELECT AVG(ct2.valor_cuota) AS promedio
+            FROM cuota_tarjetas ct2
+            GROUP BY ct2.nro_tarjeta
+        )
+    )
+ORDER BY TOTAL_CUOTAS, CUPO_DISP_COMPRA ASC;
+
+-- USUARIO PRY2205_EFT_DES DEBERÁ DAR PERMISO AL USUARIO PRY2205_EFT_CON SOBRE LA VISTA VW_ANALISIS_DEUDORES_PERIODO, PARA QUE PUEDA VER LOS DATOS ALMACENADOS
+GRANT SELECT ON VW_ANALISIS_DEUDORES_PERIODO 
+TO PRY2205_EFT_CON;
+
+/* CASO 3 */
+
+-- CASO 3.1 CREACIÓN INFORME T_ANALISIS_TARJETAS CON EL USUARIO PRY2205_EFT
+INSERT INTO t_analisis_tarjetas ( -- INSERCIÓN DE TABLAS PARA INFORME 
+    num_analisis,
+    nro_tarjeta,
+    total_cuotas,
+    monto_total_transa,
+    fecha_transaccion,
+    direccion,
+    monto_reajustado
+)
+SELECT
+    ROW_NUMBER() OVER ( -- GENERACIÓN DE CORRELATIVO DE ORDEN SOLICITADO
+        ORDER BY ttd.nro_tarjeta ASC, -- ORDEN POR NÚMERO TARJETA
+            (CASE -- PARA QUE EL CORRELATIVO RESPETE EL ORDEN DEMAYOR A MENOR REAJUSTADO
+                WHEN ttd.monto_total_transaccion BETWEEN 200000 AND 300000 THEN ttd.monto_total_transaccion * 1.05
+                WHEN ttd.monto_total_transaccion BETWEEN 300001 AND 500000 THEN ttd.monto_total_transaccion * 1.07
+                ELSE ttd.monto_total_transaccion 
+            END) DESC
+    ) AS num_analisis,
+    ttd.nro_tarjeta, -- NÚMERO DE TARJETA ASOCIADO A LA TRANSACCIÓN
+    ttd.total_cuotas_transaccion AS total_cuotas, -- TOTAL DE CUOTAS DE LA TRANSACCIÓN
+    ttd.monto_total_transaccion AS monto_total_transa, -- MONTO TOTAL ORIGINAL DE LA TRANSACCIÓN 
+    ttd.fecha_transaccion, -- FECHA DE LA TRANSACCIÓN
+    INITCAP(s.direccion) AS direccion, -- DIRECCIÓN SUCURSAL CON FORMATO INICIALES EN MAYÚSCULAS
+    ROUND(
+        CASE -- MONTO REAJUSTADO SEGÚN REGLAS DEL NEGOCIO
+            WHEN ttd.monto_total_transaccion BETWEEN 200000 AND 300000 -- SI ESTÁ ENTRE 200.000 Y 300.000  -> 5%
+              THEN ttd.monto_total_transaccion * 1.05
+            WHEN ttd.monto_total_transaccion BETWEEN 300001 and 500000 -- SI ESTÁ ENTRE 301.000 Y 500.000 -> 7%
+              THEN ttd.monto_total_transaccion * 1.07
+            ELSE ttd.monto_total_transaccion -- SINO EN OTRO CASO SIN REAJUSTE
+        END 
+    ) AS monto_reajustado
+FROM transaccion_tarjeta_deudor ttd -- TABLA PRINCIPAL DE TRANSACCIONES 
+INNER JOIN sucursal s -- RELACIÓN CON SUCURSAL PARA OBTENER DIRECCIÓN
+    ON ttd.id_sucursal = s.id_sucursal
+WHERE s.direccion LIKE 'A%' -- SOLO SUCURSALES QUE EMPIEZAN CON A 
+    AND ttd.monto_total_transaccion >= 200000 -- SOLO TRANSACCIONES CON MONTOS >= 200.000
+ORDER BY ttd.nro_tarjeta ASC, monto_reajustado ASC; -- SE ORDENA SEGÚN REGLA DE NEGOCIO 
+
+-- USUARIO PRY2205_EFT_DES DEBERÁ DAR PERMISO AL USUARIO PRY2205_EFT_CON SOBRE LA TABLA T_ANALISIS_TARJETAS
+GRANT SELECT ON T_ANALISIS_TARJETAS 
+TO PRY2205_EFT_CON;
+
+-- CASO 3.2 CREACIÓN DE ÍNDICES CON EL USUARIO PRY2205_EFT
+CREATE INDEX idx_sucursal_direccion ON sucursal(direccion); -- OPTIMIZA PREFIJO 'A'
+CREATE INDEX idx_transaccion_sucursal ON transaccion_tarjeta_deudor(id_sucursal); -- MEJORA FILTRO JOIN
+CREATE INDEX idx_transaccion_monto ON transaccion_tarjeta_deudor(monto_total_transaccion); -- MEJORA FILTRO JOIN
+CREATE INDEX idx_transaccion_tarjeta ON transaccion_tarjeta_deudor(nro_tarjeta);
+
+-- DEMOSTRACION CON EL PLAN 
+EXPLAIN PLAN FOR 
+SELECT 
+    ttd.nro_tarjeta,
+    ttd.monto_total_transaccion,
+    s.direccion
+FROM transaccion_tarjeta_deudor ttd
+INNER JOIN sucursal s
+    ON ttd.id_sucursal = s.id_sucursal
+WHERE s.direccion LIKE 'A%'
+    AND ttd.monto_total_transaccion >= 200000;
+    
+-- RESULTADO
+SELECT * 
+FROM TABLE (DBMS_XPLAN.DISPLAY);
+
+
+
+
